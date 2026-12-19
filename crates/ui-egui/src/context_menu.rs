@@ -222,6 +222,13 @@ pub enum Target {
         plane: u64,
         id: String,
     },
+    /// A row of a plugin panel's table or tree; the panel's manifest lists the items.
+    PluginRow {
+        plugin: String,
+        approval: String,
+        panel: String,
+        row: String,
+    },
 }
 
 /// A command entry: label, icon, shortcut and enablement come from the registry.
@@ -773,6 +780,13 @@ pub fn items(app: &SolveApp, target: &Target) -> Vec<Item> {
             Item::sep(),
             act("ui.deleteAnnotation", "Delete", "delete").key("Del").with(json!({ "annotation": id })),
         ],
+        Target::PluginRow { plugin, approval, panel, row } => crate::panel_runtime::plugin_row_menu(app, plugin, approval, panel)
+            .into_iter()
+            .map(|(label, entry)| {
+                act("ui.pluginRowMenu", &label, "")
+                    .with(json!({ "plugin": plugin, "approval": approval, "panel": panel, "row": row, "entry": entry }))
+            })
+            .collect(),
         Target::AnnotationPlane { id } => vec![
             act("ui.annotateOnPlane", "Annotate", "drawing_gdt").with(json!({ "plane": id })),
             Item::sep(),
@@ -3238,6 +3252,7 @@ pub fn run_item(app: &mut SolveApp, item: &Item, at: Pos2) {
             crate::dialogs_insert_design::open(app, path, note);
         }
         "ui.insertBrowse" => app.pick_design_to_insert(),
+        "ui.pluginRowMenu" => crate::panel_runtime::run_plugin_row_menu(app, &p),
         "ui.toolbarPin"
         | "ui.toolbarRemove"
         | "ui.toolbarSize"
@@ -3953,6 +3968,7 @@ pub fn check_target(app: &SolveApp, target: &Target) -> Result<(), String> {
             doc.annotations.planes.iter().any(|p| p.frames.iter().any(|f| f.id == *id) || p.datums.iter().any(|d| d.id == *id))
         }
         Target::AnnotationPlane { id } => doc.annotations.plane(*id).is_some(),
+        Target::PluginRow { plugin, approval, panel, .. } => !crate::panel_runtime::plugin_row_menu(app, plugin, approval, panel).is_empty(),
         Target::PlaneDimension { plane, id } => doc.annotations.plane(*plane).is_some_and(|p| p.sketch.constraints.iter().any(|c| &c.id == id)),
         Target::SketchGroup { sketch, group } => doc.sketch(*sketch).is_ok_and(|sk| sk.groups.iter().any(|b| &b.id == group)),
         // Construction geometry, as the browser's Construction folder lists it.

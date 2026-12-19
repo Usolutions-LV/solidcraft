@@ -1663,6 +1663,14 @@ height above 1200 opens at 1200. The value must be a positive number, or the man
 Once the user resizes the panel, their height wins. Without the key a panel opens 320 points tall.
 Changing the height keeps the panel's remembered placement.
 
+A panel with tables can offer a menu on a right-click of a row: `"context_menu": [{"label":
+"Delete", "entry": "remove"}]`, at most 8 items. Each `entry` names a command entry of the plugin,
+and the label is plain text. The host opens its own context menu at the pointer, the same menu
+the Browser uses, and the chosen item runs its entry as a press with the row's key in the
+event's `row`, as a toolbar button does. A right-click does not change the selection, so the entry
+should act on the `row` it is given. Without the key, a right-click on a row does nothing. The
+list lives in the manifest only: `describe` does not carry it.
+
 The phase 2 host draws groups, tabs, splits, forms, buttons, toolbars, lists, tables, text,
 progress and empty states. Trees, charts and newer widget versions show a placeholder.
 A panel can keep its layout in a separate JSON file in the package:

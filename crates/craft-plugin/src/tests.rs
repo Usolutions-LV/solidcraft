@@ -1134,6 +1134,22 @@ fn panel_layouts_are_bounded_trees_with_declared_actions() {
             assert!(parsed.is_err(), "default_height {hostile} is refused");
         }
     }
+    assert!(declarations.panels[0].context_menu.is_empty(), "a panel offers no row menu unless it lists one");
+    let mut menu = valid.clone();
+    menu["runtime"]["ui"]["panels"][0]["context_menu"] = json!([{"label": "Make", "entry": "make"}]);
+    let parsed = parse(&menu).unwrap().runtime.unwrap().ui.unwrap();
+    let press = ui::UiEvent { panel: parsed.panels[0].id.clone(), event: ui::EventKind::Press, path: "make".into(), row: Some("a".into()), value: None };
+    assert_eq!(parsed.action_command("sample", 0, &press).unwrap(), "sample.make");
+    for hostile in [
+        json!([{"label": "Make", "entry": "undeclared"}]),
+        json!([{"label": "  ", "entry": "make"}]),
+        json!([{"label": "Make", "entry": "make", "extra": 1}]),
+        json!((0..9).map(|_| json!({"label": "Make", "entry": "make"})).collect::<Vec<_>>()),
+        json!("Make"),
+    ] {
+        menu["runtime"]["ui"]["panels"][0]["context_menu"] = hostile.clone();
+        assert!(parse(&menu).is_err(), "context_menu {hostile} is refused");
+    }
     let mut importing = importer();
     importing["capabilities"] = json!(["formats@0.2", "ui@0.1"]);
     importing["runtime"]["ui"] = json!({"ui_version":1,"panels":[],"workspaces":[]});

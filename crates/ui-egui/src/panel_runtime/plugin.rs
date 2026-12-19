@@ -358,6 +358,54 @@ pub(crate) fn queue_selection(app: &crate::SolveApp, plugin: String, approval: S
     }
 }
 
+/// A right-click on a row of a panel that lists a context menu, kept in the egui context from the
+/// frame that drew it until `open_row_menu` opens the host's menu for it.
+#[derive(Clone)]
+pub(super) struct RowMenuRequest {
+    pub(super) plugin: String,
+    pub(super) approval: String,
+    pub(super) panel: String,
+    pub(super) row: String,
+    pub(super) at: egui::Pos2,
+}
+pub(super) fn row_menu_request_id() -> egui::Id {
+    egui::Id::new("plugin-row-menu-request")
+}
+fn request_row_menu(ui: &egui::Ui, panel: &PanelSnapshot, row: &str, at: egui::Pos2) {
+    if !panel.panel.context_menu.is_empty() {
+        let request = RowMenuRequest { plugin: panel.plugin.clone(), approval: panel.approval.clone(), panel: panel.panel.id.clone(), row: row.into(), at };
+        ui.ctx().data_mut(|data| data.insert_temp(row_menu_request_id(), request));
+    }
+}
+/// Open the host's context menu for the row right-clicked this frame, if any.
+pub(super) fn open_row_menu(app: &mut crate::SolveApp, ctx: &egui::Context) {
+    let Some(request) = ctx.data_mut(|data| data.remove_temp::<RowMenuRequest>(row_menu_request_id())) else { return };
+    let RowMenuRequest { plugin, approval, panel, row, at } = request;
+    crate::context_menu::open_for(app, at, crate::context_menu::Target::PluginRow { plugin, approval, panel, row });
+}
+/// The (label, entry) pairs a panel's manifest lists for its rows; empty for an unknown panel.
+pub(crate) fn plugin_row_menu(app: &crate::SolveApp, plugin: &str, approval: &str, panel: &str) -> Vec<(String, String)> {
+    let Some(integration) = app.panel_runtime.as_ref() else { return Vec::new() };
+    let Ok(state) = integration.plugins.0.try_borrow() else { return Vec::new() };
+    state
+        .panels
+        .values()
+        .find(|snapshot| snapshot.plugin == plugin && snapshot.approval == approval && snapshot.panel.id == panel)
+        .map(|snapshot| snapshot.panel.context_menu.iter().map(|item| (item.label.clone(), item.entry.clone())).collect())
+        .unwrap_or_default()
+}
+/// Run the chosen item as a press of its entry with the row's key, like a toolbar button.
+pub(crate) fn run_plugin_row_menu(app: &mut crate::SolveApp, params: &serde_json::Value) {
+    let text = |key: &str| params.get(key).and_then(serde_json::Value::as_str).unwrap_or_default().to_string();
+    let (plugin, approval, panel, row, entry) = (text("plugin"), text("approval"), text("panel"), text("row"), text("entry"));
+    // Only an entry the panel lists is run, whatever the params say.
+    if !plugin_row_menu(app, &plugin, &approval, &panel).iter().any(|(_, listed)| *listed == entry) {
+        return;
+    }
+    let event = model::UiEvent { panel, event: model::EventKind::Press, path: entry.clone(), row: Some(row), value: None };
+    queue_selection(app, plugin, approval, entry, event);
+}
+
 struct PluginController {
     id: String,
     state: PluginState,
@@ -804,6 +852,11 @@ fn table(ui: &mut egui::Ui, panel: &PanelSnapshot, spec: &model::TableSpec, acti
                             }
                         });
                         crate::scenario::publish_rect(&format!("plugin-panel:{}:{}:row:{row_id}", panel.plugin, panel.panel.id), response.rect);
+                        if response.secondary_clicked()
+                            && let Some(at) = ui.ctx().pointer_interact_pos()
+                        {
+                            request_row_menu(ui, panel, &row_id, at);
+                        }
                         if response.double_clicked()
                             && let Some(entry) = &spec.on_edit
                         {
