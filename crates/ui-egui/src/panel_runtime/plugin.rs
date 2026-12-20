@@ -360,7 +360,7 @@ pub(crate) fn queue_selection(app: &crate::SolveApp, plugin: String, approval: S
 
 /// A right-click on a row of a panel that lists a context menu, kept in the egui context from the
 /// frame that drew it until `open_row_menu` opens the host's menu for it.
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub(super) struct RowMenuRequest {
     pub(super) plugin: String,
     pub(super) approval: String,
@@ -369,7 +369,7 @@ pub(super) struct RowMenuRequest {
     pub(super) at: egui::Pos2,
 }
 pub(super) fn row_menu_request_id() -> egui::Id {
-    egui::Id::new("plugin-row-menu-request")
+    egui::Id::unique("plugin-row-menu-request")
 }
 fn request_row_menu(ui: &egui::Ui, panel: &PanelSnapshot, row: &str, at: egui::Pos2) {
     if !panel.panel.context_menu.is_empty() {
