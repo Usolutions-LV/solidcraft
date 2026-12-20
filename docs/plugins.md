@@ -1672,7 +1672,7 @@ numeric keys first and in number order, then the others as text, so give the row
 (`0`, `1`, `2`, … or zero-padded). The host keeps which rows are folded and which one is selected across
 `set-data`. A press on a row selects it and calls `on_select` with `row` set to its key, as for lists and tables.
 
-A panel with tables can offer a menu on a right-click of a row: `"context_menu": [{"label":
+A panel with tables or trees can offer a menu on a right-click of a row: `"context_menu": [{"label":
 "Delete", "entry": "remove"}]`, at most 8 items. Each `entry` names a command entry of the plugin,
 and the label is plain text. The host opens its own context menu at the pointer, the same menu
 the Browser uses, and the chosen item runs its entry as a press with the row's key in the

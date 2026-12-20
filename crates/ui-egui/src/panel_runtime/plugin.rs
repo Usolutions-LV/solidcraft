@@ -947,6 +947,9 @@ fn item_tree(ui: &mut egui::Ui, panel: &PanelSnapshot, spec: &model::TreeSpec, a
             if response.fold {
                 folds.insert(key.clone(), !open);
             }
+            if let Some(at) = response.secondary {
+                request_row_menu(ui, panel, key, at);
+            }
             if response.clicked && !response.fold {
                 selected = Some(key.clone());
                 picked = true;
