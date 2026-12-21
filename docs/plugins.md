@@ -1680,6 +1680,19 @@ event's `row`, as a toolbar button does. A right-click does not change the selec
 should act on the `row` it is given. Without the key, a right-click on a row does nothing. The
 list lives in the manifest only: `describe` does not carry it.
 
+A button, a toolbar button or a form field can carry a `hint`: `{"label": "Post", "entry": "post",
+"hint": "Writes the program for the selected setup. Needs a tool in every operation."}`. The host
+shows it as a tooltip when the pointer rests on the button, or on the label or control of the field
+(a read-only field and a disabled button keep theirs). The tooltip wraps at the kit's tooltip width, so a
+long explanation belongs there and not in a text widget that takes room in the panel. A hint is
+plain text of at most 600 characters; a line break is allowed. Like the context menu it lives in
+the manifest only: `describe` does not carry it, and the host copies it, by position, from the
+approved layout into what `describe` returned, so a layout whose shape differs from the approved
+one is refused as before.
+
+`text` and `empty-state` widgets wrap on words at the panel's width; they never run out of the
+panel or get cut off.
+
 The phase 2 host draws groups, tabs, splits, forms, buttons, toolbars, lists, tables, trees, text,
 progress and empty states. Charts and newer widget versions show a placeholder.
 A panel can keep its layout in a separate JSON file in the package:

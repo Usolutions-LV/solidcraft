@@ -546,11 +546,23 @@ fn button(ui: &mut egui::Ui, panel: &PanelSnapshot, images: Option<&BTreeMap<Str
     let icon = resolve_icon(spec.icon.as_deref(), images);
     let value = spec.enabled.as_ref().and_then(|value| serde_json::to_value(value).ok());
     let enabled = crate::ui_kit::plugin_ui::resolve_flag(value.as_ref(), &|path| panel.data.get(path).map(ui_value_json), true, false);
-    let response = crate::ui_kit::icon_label_action(ui, &spec.label, icon, enabled, false);
+    let response = hinted(crate::ui_kit::icon_label_action(ui, &spec.label, icon, enabled, false), spec.hint.as_deref());
     crate::scenario::publish_rect(&format!("plugin-panel:{}:{}:button:{}", panel.plugin, panel.panel.id, spec.entry), response.rect);
     if enabled && response.clicked() {
         let row = ui.ctx().data_mut(|data| data.get_temp::<Option<String>>(panel_selection_id(panel))).flatten();
         actions.push((spec.entry.clone(), event(panel, model::EventKind::Press, &spec.entry, row, None)));
+    }
+}
+
+/// Shows a manifest `hint` as the kit's tooltip: it wraps at the tooltip width, so a long
+/// explanation is read on hover instead of taking room in the panel. A disabled widget keeps its
+/// hint. No hint, or an empty one, draws nothing.
+fn hinted(response: egui::Response, hint: Option<&str>) -> egui::Response {
+    use crate::ui_kit::BackingTooltipExt as _;
+    match hint.filter(|hint| !hint.trim().is_empty()) {
+        Some(hint) if response.enabled() => response.backing_on_hover_text(hint),
+        Some(hint) => response.backing_on_disabled_hover_text(hint),
+        None => response,
     }
 }
 
@@ -694,7 +706,9 @@ fn draw_above(
         }),
         model::Widget::Form(spec) => inset(ui, |ui| form(ui, panel, spec, actions, units)),
         model::Widget::Text(text) | model::Widget::EmptyState(text) => inset(ui, |ui| {
-            let response = ui.label(text);
+            // Words wrap at the panel's width, so a longer line is read in full instead of running
+            // out of the panel.
+            let response = ui.add(egui::Label::new(text.as_str()).wrap());
             crate::scenario::publish_rect(&format!("plugin-panel:{}:{}:text:{index}", panel.plugin, panel.panel.id), response.rect);
         }),
         model::Widget::Progress(path) => inset(ui, |ui| {
@@ -989,7 +1003,7 @@ fn form(ui: &mut egui::Ui, panel: &PanelSnapshot, spec: &model::FormSpec, action
         let path = format!("{}/{}", spec.bind, field.key);
         let current = panel.data.get(&path);
         let mut changed = None;
-        ui.add_enabled_ui(field.on_change.is_some(), |ui| match field.kind {
+        let drawn = ui.add_enabled_ui(field.on_change.is_some(), |ui| match field.kind {
             model::FieldKind::Toggle => {
                 let mut value = matches!(current, Some(model::UiValue::Flag(true)));
                 if crate::ui_kit::row(ui, &field.label, |ui| crate::ui_kit::checkbox(ui, "", &mut value)).changed() {
@@ -1068,6 +1082,10 @@ fn form(ui: &mut egui::Ui, panel: &PanelSnapshot, spec: &model::FormSpec, action
                 ui.ctx().data_mut(|data| data.insert_temp(id, draft));
             }
         });
+        // The hint covers the whole row, label and control, and is shown for a read-only field too.
+        if field.hint.is_some() {
+            hinted(ui.interact(drawn.response.rect, ui.id().with(("plugin-field-hint", &path)), egui::Sense::hover()), field.hint.as_deref());
+        }
         if let (Some(value), Some(entry)) = (changed, &field.on_change) {
             actions.push((entry.clone(), event(panel, model::EventKind::Change, &path, None, Some(value))));
         }

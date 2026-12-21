@@ -67,6 +67,12 @@ pub struct MenuItem {
 }
 /// The most items a panel's row context menu may hold.
 pub const MAX_CONTEXT_MENU_ITEMS: usize = 8;
+/// The most characters a tooltip hint on a field or a button may hold.
+pub const MAX_HINT_CHARS: usize = 600;
+/// A hint is plain text; line breaks are allowed, other control characters are not.
+fn valid_hint(hint: &str) -> bool {
+    !hint.trim().is_empty() && hint.chars().count() <= MAX_HINT_CHARS && !hint.chars().any(|c| c.is_control() && c != '\n')
+}
 fn shown() -> bool {
     true
 }
@@ -160,6 +166,10 @@ pub struct Field {
     pub kind: FieldKind,
     pub choices: Vec<String>,
     pub on_change: Option<String>,
+    /// Longer help, shown as a tooltip when the pointer rests on the field. A manifest hint the
+    /// WIT declarations do not carry; the host copies it from the approved manifest.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hint: Option<String>,
 }
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -194,6 +204,10 @@ pub struct ButtonSpec {
     /// Omitted buttons remain enabled; bindings read the panel's data.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub enabled: Option<BindableBool>,
+    /// Longer help, shown as a tooltip when the pointer rests on the button. A manifest hint the
+    /// WIT declarations do not carry; the host copies it from the approved manifest.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hint: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize, JsonSchema)]
@@ -666,6 +680,9 @@ impl Layout {
         };
         let optional = |name: &Option<String>| name.as_deref().map_or(Ok(()), entry);
         let button = |button: &ButtonSpec| {
+            if button.hint.as_deref().is_some_and(|hint| !valid_hint(hint)) {
+                return Err(invalid("runtime.ui.hint", "a hint is printable text of at most 600 characters"));
+            }
             let limit = if button.icon.as_deref().is_some_and(|icon| icon.ends_with(".svg")) { 240 } else { 80 };
             if !plain(&button.label, 240) || button.icon.as_ref().is_some_and(|icon| !plain(icon, limit)) {
                 return Err(invalid("runtime.ui.label", "printable label required"));
@@ -697,6 +714,9 @@ impl Layout {
                         || field.choices.iter().any(|choice| !plain(choice, 240))
                     {
                         return Err(invalid("runtime.ui.form", "distinct field keys and printable labels required"));
+                    }
+                    if field.hint.as_deref().is_some_and(|hint| !valid_hint(hint)) {
+                        return Err(invalid("runtime.ui.hint", "a hint is printable text of at most 600 characters"));
                     }
                     optional(&field.on_change)?;
                 }

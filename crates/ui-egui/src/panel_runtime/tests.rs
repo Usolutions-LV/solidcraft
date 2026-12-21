@@ -14622,7 +14622,7 @@ fn plugin_panel_toolbar_button_receives_selected_table_row() {
         root: 0,
         nodes: vec![
             Node { widget: Widget::Group(vec![1, 2]) },
-            Node { widget: Widget::Toolbar(vec![ButtonSpec { label: "Edit".into(), icon: None, entry: "edit".into(), enabled: None }]) },
+            Node { widget: Widget::Toolbar(vec![ButtonSpec { label: "Edit".into(), icon: None, entry: "edit".into(), enabled: None, hint: None }]) },
             Node {
                 widget: Widget::Table(TableSpec {
                     bind: "/tools".into(),
@@ -14747,7 +14747,7 @@ fn plugin_panel_button_after_a_long_table_stays_in_the_panel_as_it_resizes() {
             on_edit: None,
         }),
     };
-    let apply = Node { widget: Widget::Button(ButtonSpec { label: "Apply".into(), icon: None, entry: "apply".into(), enabled: None }) };
+    let apply = Node { widget: Widget::Button(ButtonSpec { label: "Apply".into(), icon: None, entry: "apply".into(), enabled: None, hint: None }) };
     // The issue's layouts (#26057): the button after the table in a group, and below it in a vertical split.
     let layouts = [
         vec![Node { widget: Widget::Group(vec![1, 2]) }, table.clone(), apply.clone()],
@@ -14805,8 +14805,8 @@ fn plugin_panel_text_and_buttons_start_where_a_table_card_does() {
     let mut panel = plugin_table_snapshot();
     let table = panel.panel.layout.nodes[0].clone();
     let text = Node { widget: Widget::Text("Operations, cut from the top down.".into()) };
-    let apply = Node { widget: Widget::Button(ButtonSpec { label: "Apply".into(), icon: None, entry: "apply".into(), enabled: None }) };
-    let bar = Node { widget: Widget::Toolbar(vec![ButtonSpec { label: "Check".into(), icon: None, entry: "check".into(), enabled: None }]) };
+    let apply = Node { widget: Widget::Button(ButtonSpec { label: "Apply".into(), icon: None, entry: "apply".into(), enabled: None, hint: None }) };
+    let bar = Node { widget: Widget::Toolbar(vec![ButtonSpec { label: "Check".into(), icon: None, entry: "check".into(), enabled: None, hint: None }]) };
     panel.panel.layout = Layout { root: 0, nodes: vec![Node { widget: Widget::Group(vec![1, 2, 3, 4]) }, text, bar, table, apply] };
     let ctx = crate::fonts::test_context();
     let mut actions = Vec::new();
@@ -14828,6 +14828,99 @@ fn plugin_panel_text_and_buttons_start_where_a_table_card_does() {
         let inside = row.left() - rect.left();
         assert!((0.0..=side).contains(&inside), "the {name} starts at the table card's edge, just left of its rows: {rect:?} {row:?}");
         assert!(rect.right() <= screen.right() - side + 0.5, "the {name} ends inside the same margin: {rect:?}");
+    }
+}
+
+/// Draws `nodes` (root 0) for a second of frames with the pointer at `pointer`, and says whether a
+/// tooltip layer is showing at the end.
+fn plugin_panel_tooltip_showing(nodes: Vec<solidcraft_engine::plugin::ui::Node>, pointer: impl Fn() -> Option<egui::Pos2>) -> bool {
+    use solidcraft_engine::plugin::ui::*;
+    let mut panel = plugin_table_snapshot();
+    panel.panel.layout = Layout { root: 0, nodes };
+    let ctx = crate::fonts::test_context();
+    let mut actions = Vec::new();
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(400.0, 300.0));
+    for frame in 0..60 {
+        crate::scenario::clear_handles();
+        let events = pointer().map(|at| vec![egui::Event::PointerMoved(at)]).unwrap_or_default();
+        let input = egui::RawInput { screen_rect: Some(screen), time: Some(f64::from(frame) / 30.0), events, ..Default::default() };
+        crate::test_support::frame(&ctx, input, |ui| super::plugin::draw(ui, &panel, 0, &mut actions, "in", 0));
+    }
+    ctx.memory(|memory| memory.areas().visible_layer_ids().into_iter().any(|layer| layer.order == egui::Order::Tooltip))
+}
+
+#[test]
+fn plugin_panel_button_hint_is_a_tooltip_and_a_button_without_one_has_none() {
+    use solidcraft_engine::plugin::ui::*;
+    let button = |hint: Option<&str>, enabled: Option<BindableBool>| Node {
+        widget: Widget::Button(ButtonSpec { label: "Apply".into(), icon: None, entry: "apply".into(), enabled, hint: hint.map(Into::into) }),
+    };
+    let at = || {
+        let mut panel = plugin_table_snapshot();
+        panel.panel.layout = Layout { root: 0, nodes: vec![button(None, None)] };
+        let ctx = crate::fonts::test_context();
+        let mut actions = Vec::new();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(400.0, 300.0));
+        crate::scenario::clear_handles();
+        crate::test_support::frame(&ctx, egui::RawInput { screen_rect: Some(screen), ..Default::default() }, |ui| {
+            super::plugin::draw(ui, &panel, 0, &mut actions, "in", 0)
+        });
+        crate::scenario::rect_of("plugin-panel:machining:tools:button:apply").unwrap().center()
+    };
+    let centre = at();
+    assert!(plugin_panel_tooltip_showing(vec![button(Some("Applies the cut order, roughing first."), None)], || Some(centre)));
+    assert!(!plugin_panel_tooltip_showing(vec![button(None, None)], || Some(centre)), "no hint, no tooltip");
+    assert!(!plugin_panel_tooltip_showing(vec![button(Some("Applies the cut order."), None)], || None), "no tooltip without the pointer");
+    assert!(
+        plugin_panel_tooltip_showing(vec![button(Some("Why it is off."), Some(BindableBool::Literal(false)))], || Some(centre)),
+        "a disabled button keeps its hint"
+    );
+}
+
+#[test]
+fn plugin_panel_form_field_hint_is_a_tooltip_also_for_a_read_only_field() {
+    use solidcraft_engine::plugin::ui::*;
+    let form = |on_change: Option<&str>, hint: Option<&str>| Node {
+        widget: Widget::Form(FormSpec {
+            bind: "/settings".into(),
+            fields: vec![Field {
+                key: "name".into(),
+                label: "Name".into(),
+                kind: FieldKind::Text,
+                choices: Vec::new(),
+                on_change: on_change.map(Into::into),
+                hint: hint.map(Into::into),
+            }],
+        }),
+    };
+    // The label column, at the left of the row.
+    let on_label = || Some(egui::pos2(30.0, 14.0));
+    for on_change in [Some("rename"), None] {
+        assert!(plugin_panel_tooltip_showing(vec![form(on_change, Some("The part's name in the job list."))], on_label), "{on_change:?}");
+        assert!(!plugin_panel_tooltip_showing(vec![form(on_change, None)], on_label), "no hint, no tooltip: {on_change:?}");
+    }
+}
+
+#[test]
+fn plugin_panel_text_wraps_on_words_inside_the_panel() {
+    use solidcraft_engine::plugin::ui::*;
+    let long = "Operations are cut from the top of the list down, and each one takes the tool and the offset of its setup.";
+    for kind in [Widget::Text(long.into()), Widget::EmptyState(long.into())] {
+        let mut panel = plugin_table_snapshot();
+        panel.panel.layout = Layout { root: 0, nodes: vec![Node { widget: Widget::Group(vec![1]) }, Node { widget: kind }] };
+        let ctx = crate::fonts::test_context();
+        let mut actions = Vec::new();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(220.0, 400.0));
+        for _ in 0..3 {
+            crate::scenario::clear_handles();
+            crate::test_support::frame(&ctx, egui::RawInput { screen_rect: Some(screen), ..Default::default() }, |ui| {
+                super::plugin::draw(ui, &panel, 0, &mut actions, "in", 0)
+            });
+        }
+        let text = crate::scenario::rect_of("plugin-panel:machining:tools:text:1").unwrap();
+        let line = ctx.fonts_mut(|fonts| fonts.row_height(&egui::TextStyle::Body.resolve(&ctx.global_style())));
+        assert!(text.right() <= screen.right() + 0.5, "the text stays inside the panel: {text:?}");
+        assert!(text.height() > line * 2.5, "a long line is broken into several: {text:?} for a line of {line}");
     }
 }
 
@@ -15208,7 +15301,7 @@ fn lone_docked_plugin_panel(
         root: 0,
         nodes: vec![
             Node { widget: Widget::Group(vec![1, 2, 3, 4]) },
-            Node { widget: Widget::Toolbar(vec![ButtonSpec { label: "Add".into(), icon: None, entry: "add".into(), enabled: None }]) },
+            Node { widget: Widget::Toolbar(vec![ButtonSpec { label: "Add".into(), icon: None, entry: "add".into(), enabled: None, hint: None }]) },
             Node {
                 widget: Widget::Table(TableSpec {
                     bind: "/tools".into(),
@@ -15223,7 +15316,7 @@ fn lone_docked_plugin_panel(
             Node {
                 widget: Widget::Form(FormSpec {
                     bind: "/settings".into(),
-                    fields: vec![Field { key: "name".into(), label: "Name".into(), kind: FieldKind::Text, choices: Vec::new(), on_change: None }],
+                    fields: vec![Field { key: "name".into(), label: "Name".into(), kind: FieldKind::Text, choices: Vec::new(), on_change: None, hint: None }],
                 }),
             },
         ],
@@ -15328,6 +15421,7 @@ fn plugin_panels_text_draft_survives_an_older_worker_acknowledgement() {
                 kind: FieldKind::Text,
                 choices: Vec::new(),
                 on_change: Some("rename".into()),
+                hint: None,
             }],
         }),
     }];
@@ -15382,6 +15476,7 @@ fn plugin_panels_text_draft_keeps_deletion_while_an_older_ack_is_pending() {
                 kind: FieldKind::Text,
                 choices: Vec::new(),
                 on_change: Some("rename".into()),
+                hint: None,
             }],
         }),
     }];
@@ -15425,6 +15520,7 @@ fn plugin_panels_choice_field_emits_change_when_option_is_picked() {
                 kind: FieldKind::Choice,
                 choices: vec!["A".into(), "B".into()],
                 on_change: Some("set_kind".into()),
+                hint: None,
             }],
         }),
     }];
@@ -17681,7 +17777,7 @@ fn plugin_panel_button_beside_an_unselected_item_list_sends_no_row() {
         root: 0,
         nodes: vec![
             Node { widget: Widget::Group(vec![1, 2]) },
-            Node { widget: Widget::Toolbar(vec![ButtonSpec { label: "Refresh".into(), icon: None, entry: "show".into(), enabled: None }]) },
+            Node { widget: Widget::Toolbar(vec![ButtonSpec { label: "Refresh".into(), icon: None, entry: "show".into(), enabled: None, hint: None }]) },
             Node { widget: Widget::ItemList(ListSpec { bind: "/tools".into(), on_select: None }) },
         ],
     };
@@ -17734,7 +17830,7 @@ fn plugin_panel_button_sends_the_picked_row_beside_tables_without_selection() {
         root: 0,
         nodes: vec![
             Node { widget: Widget::Group(vec![1, 2, 3, 4]) },
-            Node { widget: Widget::Toolbar(vec![ButtonSpec { label: "Edit".into(), icon: None, entry: "edit".into(), enabled: None }]) },
+            Node { widget: Widget::Toolbar(vec![ButtonSpec { label: "Edit".into(), icon: None, entry: "edit".into(), enabled: None, hint: None }]) },
             Node { widget: table("/tools", SelectionMode::Single) },
             Node { widget: table("/notes", SelectionMode::None) },
             Node { widget: Widget::ItemList(ListSpec { bind: "/warnings".into(), on_select: None }) },

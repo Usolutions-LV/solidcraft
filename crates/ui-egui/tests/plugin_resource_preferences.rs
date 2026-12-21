@@ -47,7 +47,7 @@ fn declared_plugin_panel_uses_the_shared_host_and_renders_in_both_themes() {
                         Node { widget: Widget::Group(vec![1, 2, 3]) },
                         Node { widget: Widget::Text("Plate / Setup 1".into()) },
                         Node {
-                            widget: Widget::Toolbar(vec![ButtonSpec { label: "Post setup".into(), icon: None, entry: "post".into(), enabled: None }]),
+                            widget: Widget::Toolbar(vec![ButtonSpec { label: "Post setup".into(), icon: None, entry: "post".into(), enabled: None, hint: None }]),
                         },
                         Node {
                             widget: Widget::Table(TableSpec {

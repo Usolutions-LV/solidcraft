@@ -1076,6 +1076,37 @@ fn panel_manifest() -> Value {
 }
 
 #[test]
+fn panel_buttons_and_form_fields_may_carry_a_tooltip_hint() {
+    let hint = "Cut order: roughing first, then finishing.\nThe tool must be in the library.";
+    let mut value = panel_manifest();
+    let nodes = |value: &Value| value["runtime"]["ui"]["panels"][0]["layout"]["nodes"].clone();
+    let first = |value: &Value| parse(value).unwrap().runtime.unwrap().ui.unwrap().panels[0].layout.nodes[0].widget.clone();
+    assert!(matches!(first(&value), ui::Widget::Button(button) if button.hint.is_none()), "no hint unless one is given");
+    assert!(!nodes(&value)[0].to_string().contains("hint"), "an absent hint is not written back");
+    value["runtime"]["ui"]["panels"][0]["layout"]["nodes"][0]["widget"]["button"]["hint"] = json!(hint);
+    assert!(matches!(first(&value), ui::Widget::Button(button) if button.hint.as_deref() == Some(hint)));
+    let toolbar = json!({"toolbar": [{"label": "Make", "entry": "make", "hint": hint}, {"label": "Again", "entry": "make"}]});
+    value["runtime"]["ui"]["panels"][0]["layout"]["nodes"][0]["widget"] = toolbar;
+    assert!(matches!(first(&value), ui::Widget::Toolbar(buttons) if buttons[0].hint.is_some() && buttons[1].hint.is_none()));
+    let form = |field_hint: Value| {
+        json!({"form": {"bind": "/s", "fields": [{"key": "name", "label": "Name", "kind": "text", "choices": [], "on_change": "make", "hint": field_hint}]}})
+    };
+    value["runtime"]["ui"]["panels"][0]["layout"]["nodes"][0]["widget"] = form(json!(hint));
+    let ui::Widget::Form(parsed) = first(&value) else { panic!("a form") };
+    assert_eq!(parsed.fields[0].hint.as_deref(), Some(hint));
+    let written = serde_json::to_value(&parsed).unwrap();
+    assert_eq!(written["fields"][0]["hint"], json!(hint), "a hint survives a round trip");
+    for hostile in [json!(""), json!("   "), json!("bell\u{7}"), json!("x".repeat(ui::MAX_HINT_CHARS + 1)), json!(5), json!(["a"])] {
+        value["runtime"]["ui"]["panels"][0]["layout"]["nodes"][0]["widget"] = form(hostile.clone());
+        assert!(parse(&value).is_err(), "field hint {hostile} is refused");
+        value["runtime"]["ui"]["panels"][0]["layout"]["nodes"][0]["widget"] = json!({"button": {"label": "Make", "entry": "make", "hint": hostile}});
+        assert!(parse(&value).is_err(), "button hint {hostile} is refused");
+    }
+    value["runtime"]["ui"]["panels"][0]["layout"]["nodes"][0]["widget"] = form(json!("x".repeat(ui::MAX_HINT_CHARS)));
+    assert!(parse(&value).is_ok(), "a hint at the limit is kept");
+}
+
+#[test]
 fn panel_layouts_are_bounded_trees_with_declared_actions() {
     let valid = panel_manifest();
     let parsed = parse(&valid).unwrap();

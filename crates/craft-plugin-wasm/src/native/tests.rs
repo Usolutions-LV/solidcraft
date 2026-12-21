@@ -3560,6 +3560,42 @@ fn ui_v2_toolbar_enabled_binding_describes_and_runs() {
     result.unwrap();
 }
 
+#[test]
+fn describe_takes_tooltip_hints_from_the_approved_layout_only_where_the_shape_matches() {
+    use craft_plugin::ui::{ButtonSpec, Field, FieldKind, FormSpec, Layout, Node, Widget};
+    let button = |hint: Option<&str>| ButtonSpec { label: "Make".into(), icon: None, entry: "make".into(), enabled: None, hint: hint.map(Into::into) };
+    let field = |hint: Option<&str>| Field {
+        key: "name".into(),
+        label: "Name".into(),
+        kind: FieldKind::Text,
+        choices: Vec::new(),
+        on_change: None,
+        hint: hint.map(Into::into),
+    };
+    let layout = |nodes: Vec<Widget>| Layout { root: 0, nodes: nodes.into_iter().map(|widget| Node { widget }).collect() };
+    let approved = layout(vec![
+        Widget::Button(button(Some("one"))),
+        Widget::Toolbar(vec![button(Some("two")), button(None)]),
+        Widget::Form(FormSpec { bind: "/s".into(), fields: vec![field(Some("three"))] }),
+        Widget::Text("kept".into()),
+    ]);
+    // What describe returns: the same shapes, no hints.
+    let mut described = layout(vec![
+        Widget::Button(button(None)),
+        Widget::Toolbar(vec![button(None), button(None)]),
+        Widget::Form(FormSpec { bind: "/s".into(), fields: vec![field(None)] }),
+        Widget::Text("kept".into()),
+    ]);
+    super::ui::copy_hints(&mut described, &approved);
+    assert_eq!(described, approved, "the hints come across and nothing else changes");
+    // A layout of another shape gets no hint, so the comparison with the manifest refuses it.
+    let mut other = layout(vec![Widget::Text("not a button".into()), Widget::Toolbar(vec![button(None)])]);
+    super::ui::copy_hints(&mut other, &approved);
+    assert_ne!(other, approved);
+    assert!(matches!(&other.nodes[1].widget, Widget::Toolbar(buttons) if buttons[0].hint.as_deref() == Some("two")), "per button, by position");
+    assert!(matches!(&other.nodes[0].widget, Widget::Text(text) if text == "not a button"));
+}
+
 // Extend the existing text fixture; wat::parse_str builds it in the test, with no
 // committed Wasm or separate guest toolchain (as for with_capability_query).
 fn with_control_probe(probe: &str) -> Vec<u8> {

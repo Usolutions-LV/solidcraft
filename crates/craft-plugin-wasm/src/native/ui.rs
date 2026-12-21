@@ -91,7 +91,7 @@ fn zone(value: wit::DockZone) -> model::DockZone {
     enum_from!(value, DockZone, DockZone, Left, Right, Bottom)
 }
 fn button(value: wit::ButtonSpec) -> model::ButtonSpec {
-    model::ButtonSpec { label: value.label, icon: value.icon, entry: value.entry, enabled: None }
+    model::ButtonSpec { label: value.label, icon: value.icon, entry: value.entry, enabled: None, hint: None }
 }
 fn widget(value: wit::Widget) -> model::Widget {
     match value {
@@ -111,6 +111,7 @@ fn widget(value: wit::Widget) -> model::Widget {
                     kind: enum_from!(field.kind, FieldKind, FieldKind, Number, Length, Angle, Text, Toggle, Choice, Selection),
                     choices: field.choices,
                     on_change: field.on_change,
+                    hint: None,
                 })
                 .collect(),
         }),
@@ -220,6 +221,27 @@ fn event(value: &model::UiEvent) -> wit::UiEvent {
         },
     }
 }
+/// Tooltip hints on buttons and form fields are manifest hints the WIT declarations do not carry.
+/// They are copied node by node from the approved layout where the two have the same shape; a
+/// layout that differs keeps no hint and is refused by the comparison that follows.
+pub(super) fn copy_hints(layout: &mut model::Layout, approved: &model::Layout) {
+    for (node, declared) in layout.nodes.iter_mut().zip(&approved.nodes) {
+        match (&mut node.widget, &declared.widget) {
+            (model::Widget::Button(button), model::Widget::Button(from)) => button.hint.clone_from(&from.hint),
+            (model::Widget::Toolbar(buttons), model::Widget::Toolbar(from)) => {
+                for (button, from) in buttons.iter_mut().zip(from) {
+                    button.hint.clone_from(&from.hint);
+                }
+            }
+            (model::Widget::Form(form), model::Widget::Form(from)) => {
+                for (field, from) in form.fields.iter_mut().zip(&from.fields) {
+                    field.hint.clone_from(&from.hint);
+                }
+            }
+            _ => {}
+        }
+    }
+}
 fn validate(mut value: model::Declarations, runtime: &craft_plugin::RuntimeManifest) -> Result<model::Declarations> {
     // Whether a panel starts hidden, its opening height and its row context menu are manifest hints the WIT declarations do not carry.
     if let Some(approved) = runtime.ui.as_ref() {
@@ -228,6 +250,7 @@ fn validate(mut value: model::Declarations, runtime: &craft_plugin::RuntimeManif
                 panel.initially_visible = declared.initially_visible;
                 panel.default_height = declared.default_height;
                 panel.context_menu.clone_from(&declared.context_menu);
+                copy_hints(&mut panel.layout, &declared.layout);
             }
         }
     }
